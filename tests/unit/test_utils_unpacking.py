@@ -135,6 +135,26 @@ class TestUnpackArchives(object):
             unzip_file(test_zip, self.tempdir)
         assert 'trying to install outside target directory' in str(e.value)
 
+    def test_unpack_zip_sibling_prefix_failure(self):
+        """
+        Test unpacking a *.zip with a file escaping into a sibling directory
+        whose name starts with the target directory's name, and expect
+        exception
+        """
+        extract_path = os.path.join(self.tempdir, 'extract')
+        outside_path = os.path.join(
+            self.tempdir, 'extract-evil', 'outside_file.txt'
+        )
+        files = [
+            'regular_file.txt',
+            os.path.join('..', 'extract-evil', 'outside_file.txt'),
+        ]
+        test_zip = self.make_zip_file('test_zip.zip', files)
+        with pytest.raises(InstallationError) as e:
+            unzip_file(test_zip, extract_path)
+        assert 'trying to install outside target directory' in str(e.value)
+        assert not os.path.exists(outside_path)
+
     def test_unpack_zip_success(self):
         """
         Test unpacking a *.zip with regular files,
@@ -159,6 +179,26 @@ class TestUnpackArchives(object):
         with pytest.raises(InstallationError) as e:
             untar_file(test_tar, self.tempdir)
         assert 'trying to install outside target directory' in str(e.value)
+
+    def test_unpack_tar_sibling_prefix_failure(self):
+        """
+        Test unpacking a *.tar with a file escaping into a sibling directory
+        whose name starts with the target directory's name, and expect
+        exception
+        """
+        extract_path = os.path.join(self.tempdir, 'extract')
+        outside_path = os.path.join(
+            self.tempdir, 'extract-evil', 'outside_file.txt'
+        )
+        files = [
+            'regular_file.txt',
+            os.path.join('..', 'extract-evil', 'outside_file.txt'),
+        ]
+        test_tar = self.make_tar_file('test_tar.tar', files)
+        with pytest.raises(InstallationError) as e:
+            untar_file(test_tar, extract_path)
+        assert 'trying to install outside target directory' in str(e.value)
+        assert not os.path.exists(outside_path)
 
     def test_unpack_tar_success(self):
         """
@@ -417,7 +457,51 @@ class TestUnpackArchives(object):
     # Test a sibling whose name merely starts with the parent's name: it is
     # outside the parent, and only a separator-aware comparison catches it.
     (('parent', 'parent-evil'), False),
+    # Test target sub-string of parent
+    (('parent/child', 'parent/childfoo'), False),
+    # Test target equal to the directory
+    (('/srv/env/bin', '/srv/env/bin'), True),
+    # Test target within a doubled-slash directory
+    (('//srv/env/bin', '//srv/env/bin/pip'), True),
+    # Test target outside a doubled-slash directory
+    (('//srv/env/bin', '//srv/env/outside'), False),
+    # Test target on a different drive
+    (('C:\\env\\bin', 'D:\\outside'), False),
 ])
 def test_is_within_directory(args, expected):
     result = is_within_directory(*args)
     assert result == expected
+
+
+@pytest.mark.parametrize('resolve_symlinks', [False, True])
+def test_is_within_root(tmpdir, resolve_symlinks):
+    tmp_path = str(tmpdir)
+    # The filesystem root of tmp_path: '/' on POSIX, e.g. 'C:\\' on Windows.
+    anchor = os.path.splitdrive(tmp_path)[0] + os.sep
+    assert is_within_directory(
+        anchor, tmp_path, resolve_symlinks=resolve_symlinks
+    )
+    assert is_within_directory(
+        anchor, anchor, resolve_symlinks=resolve_symlinks
+    )
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX doubled-slash root')
+@pytest.mark.parametrize('resolve_symlinks', [False, True])
+def test_is_within_doubled_slash_root(resolve_symlinks):
+    assert is_within_directory(
+        '//', '//share/file', resolve_symlinks=resolve_symlinks
+    )
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Windows path roots')
+@pytest.mark.parametrize('directory, target, expected', [
+    ('C:\\', 'C:\\share\\file', True),
+    ('C:\\', 'D:\\share\\file', False),
+    ('C:\\', '\\\\server\\share\\file', False),
+    ('\\\\server\\share\\', '\\\\server\\share\\file', True),
+    ('\\\\server\\share\\', '\\\\server\\other\\file', False),
+    ('\\\\server\\share\\', '\\\\other\\share\\file', False),
+])
+def test_is_within_windows_root(directory, target, expected):
+    assert is_within_directory(directory, target) == expected

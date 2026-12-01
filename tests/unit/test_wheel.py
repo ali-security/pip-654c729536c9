@@ -425,6 +425,42 @@ class TestInstallUnpackedWheel(object):
         assert os.path.exists(os.path.join(tmpdir, 'some', 'path', bin_dir))
         assert os.path.exists(os.path.join(tmpdir, 'some', 'path', 'my_data'))
 
+    def test_install_root_data_scheme(self, data, tmpdir):
+        tmpdir = str(tmpdir)
+        self.prep(data, tmpdir)
+        data_file = os.path.join(tmpdir, 'root-data', 'data_file')
+        # Use a root scheme while keeping every destination under tmpdir.
+        anchor = os.path.splitdrive(tmpdir)[0] + os.sep
+        data_path = os.path.relpath(data_file, anchor).replace(os.sep, '/')
+        self.scheme = Scheme(
+            purelib=self.scheme.purelib,
+            platlib=self.scheme.platlib,
+            headers=self.scheme.headers,
+            scripts=self.scheme.scripts,
+            data=anchor,
+        )
+        self.wheelpath = make_wheel(
+            self.name,
+            "1.2.0",
+            extra_data_files={"data/{}".format(data_path): "some data"},
+        ).save_to_dir(tmpdir)
+
+        wheel.install_wheel(
+            self.name,
+            self.wheelpath,
+            scheme=self.scheme,
+            req_description=str(self.req),
+        )
+
+        with open(data_file, 'rb') as f:
+            assert f.read() == b"some data"
+        record_path = os.path.relpath(data_file, self.scheme.purelib).replace(
+            os.sep, "/"
+        )
+        record = os.path.join(self.dest_dist_info, "RECORD")
+        with open(record, **wheel.csv_io_kwargs('r')) as f:
+            assert record_path in {row[0] for row in csv.reader(f)}
+
     def test_dist_info_contains_empty_dir(self, data, tmpdir):
         """
         Test that empty dirs are not installed
@@ -443,7 +479,13 @@ class TestInstallUnpackedWheel(object):
 
     @pytest.mark.parametrize(
         "path",
-        ["/tmp/example", "../example", "./../example"]
+        [
+            "/tmp/example",
+            "../example",
+            "./../example",
+            # A sibling of the "lib" target directory sharing its name prefix.
+            "../lib-evil/example",
+        ]
     )
     def test_wheel_install_rejects_bad_paths(self, data, tmpdir, path):
         self.prep(data, tmpdir)

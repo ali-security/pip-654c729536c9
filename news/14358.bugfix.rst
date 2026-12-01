@@ -1,0 +1,4 @@
+Use a path-segment prefix comparison, not char-by-char, when checking that
+an archive or wheel member stays within its target directory, and fix wheel
+installation with data files when the installation prefix is a filesystem
+root.

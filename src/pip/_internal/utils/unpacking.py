@@ -100,9 +100,12 @@ def is_within_directory(directory, target, resolve_symlinks=False):
         abs_directory = os.path.abspath(directory)
         abs_target = os.path.abspath(target)
 
+    # Compare whole path segments: os.path.join(abs_directory, '') appends a
+    # trailing separator unless abs_directory already ends with one, as a
+    # filesystem root such as '/' or 'C:\' does.
     return (
         abs_target == abs_directory or
-        abs_target.startswith(abs_directory + os.sep)
+        abs_target.startswith(os.path.join(abs_directory, ''))
     )
 
 
